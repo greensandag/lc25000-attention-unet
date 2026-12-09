@@ -9,7 +9,9 @@ python scripts/make_synthetic_lc25000.py --out "$TMP/data" --sources 5 --copies 
 C=tests/smoke_config.json
 python -m lcseg prepare   --lc-root "$TMP/data" --out "$TMP/out" --config $C
 python -m lcseg group     --out "$TMP/out" --config $C
+python -m lcseg audit     --out "$TMP/out" --config $C
 python -m lcseg generator --out "$TMP/out" --config $C
+python -m lcseg baseline  --out "$TMP/out" --config $C
 python -m lcseg launch    --out "$TMP/out" --config $C
 python -m lcseg bench     --out "$TMP/out" --config $C
 python -m lcseg report    --out "$TMP/out" --config $C
