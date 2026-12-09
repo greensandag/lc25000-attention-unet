@@ -1,15 +1,29 @@
 """Combo loss (Equation 3): L = 0.3 BCE + 0.4 Dice + 0.3 focal (gamma = 2, alpha = 0.25).
 
-The `full_nofocal` ablation drops the focal term and keeps the other two weights
-unchanged (0.3 BCE + 0.4 Dice), so that only the focal term differs.
+Variants of the loss (Table 10):
+  full_nofocal  0.3 BCE + 0.4 Dice      focal term removed, other weights unchanged (total weight 0.7)
+  full_norm     0.3/0.7 BCE + 0.4/0.7 Dice = 0.4286 BCE + 0.5714 Dice
+                same BCE:Dice ratio, rescaled so that the weights sum to 1 as in the Combo loss
+Comparing full_nofocal with full_norm separates the effect of the focal term from the effect of
+the overall loss scale.
 """
+
+
+def loss_weights(tcfg, variant):
+    """Return (w_bce, w_dice, w_focal) for a variant."""
+    w = tcfg["loss_w"]
+    if variant == "full_nofocal":
+        return w["bce"], w["dice"], 0.0
+    if variant == "full_norm":
+        s = w["bce"] + w["dice"]
+        return w["bce"] / s, w["dice"] / s, 0.0
+    return w["bce"], w["dice"], w["focal"]
 
 
 def make_losses(tcfg, variant):
     import tensorflow as tf
-    w = tcfg["loss_w"]
+    w_bce, w_dice, w_focal = loss_weights(tcfg, variant)
     g, a = tcfg["focal_gamma"], tcfg["focal_alpha"]
-    use_focal = variant != "full_nofocal"
     eps = 1e-7
 
     def _prep(y, p):
@@ -31,9 +45,9 @@ def make_losses(tcfg, variant):
         return tf.reduce_mean(-at * tf.pow(1.0 - pt, g) * tf.math.log(pt))
 
     def combo_loss(y, p):
-        loss = w["bce"] * bce(y, p) + w["dice"] * dice_loss(y, p)
-        if use_focal:
-            loss = loss + w["focal"] * focal(y, p)
+        loss = w_bce * bce(y, p) + w_dice * dice_loss(y, p)
+        if w_focal:
+            loss = loss + w_focal * focal(y, p)
         return loss
 
     def dice_coef(y, p):

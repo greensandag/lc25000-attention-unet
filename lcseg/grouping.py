@@ -131,6 +131,7 @@ def stage_group(cfg, out):
     with Pool(W) as pool:
         D = np.stack(pool.map(_desc_one, [(m["path"], p) for m in meta], chunksize=32))
     print(f"[group] descriptors {time.time() - t0:.0f}s", flush=True)
+    np.save(os.path.join(gdir, "descriptors.npy"), D)
 
     uf = UnionFind(N)
     pair_log = []
@@ -224,3 +225,52 @@ def stage_group(cfg, out):
     print("leak after split :", stats["leak_after"], "test images with a verified copy in train")
     print("random split leak:", round(100 * leak_rand, 1), "% of test images")
     print("[group] done", flush=True)
+
+
+def _audit_pairs(D, meta, split, query, ref, k):
+    pairs = []
+    for c in CLASSES:
+        idx = np.array([m["idx"] for m in meta if m["cls"] == c])
+        q_i, r_i = idx[split[idx] == query], idx[split[idx] == ref]
+        if len(q_i) == 0 or len(r_i) == 0:
+            continue
+        S = D[q_i] @ D[r_i].T
+        kk = min(k, len(r_i))
+        nn = np.argsort(-S, axis=1)[:, :kk]
+        pairs += [(int(q_i[a]), int(r_i[b])) for a in range(len(q_i)) for b in nn[a]]
+    return pairs
+
+
+def stage_audit(cfg, out):
+    """Near-duplicate audit of all three partition pairs (test-train, val-train, test-val).
+
+    Each image of the first partition is compared with its k most similar images of the second
+    partition (same class, same descriptor) and every pair is verified with the ORB + RANSAC test.
+    """
+    from .utils import read_split
+    gdir = os.path.join(out, "groups")
+    path = os.path.join(gdir, "audit.json")
+    if os.path.exists(path):
+        print("[audit] exists, skipping")
+        return
+    p, W = cfg["GROUP"], cfg["WORKERS"]
+    _G["p"] = p
+    meta = read_meta(out)
+    split, _ = read_split(out)
+    dpath = os.path.join(gdir, "descriptors.npy")
+    if os.path.exists(dpath):
+        D = np.load(dpath)
+    else:
+        with Pool(W) as pool:
+            D = np.stack(pool.map(_desc_one, [(m["path"], p) for m in meta], chunksize=32))
+        np.save(dpath, D)
+    res = {}
+    for q, r in [("test", "train"), ("val", "train"), ("test", "val")]:
+        pairs = _audit_pairs(D, meta, split, q, r, p["k_audit"])
+        need = sorted({i for pr in pairs for i in pr})
+        _load_orb(need, meta, p, W)
+        hit = sorted({i for i, j, inl in _verify_all(pairs, W) if inl >= p["min_inliers"]})
+        n_q = int(np.sum(split == q))
+        res[f"{q}_vs_{r}"] = dict(n_query=n_q, n_with_copy=len(hit), pct=100.0 * len(hit) / max(n_q, 1), ids=hit)
+        print(f"[audit] {q} vs {r}: {len(hit)} of {n_q} images have a verified copy", flush=True)
+    jdump(res, path)

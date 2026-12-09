@@ -109,10 +109,10 @@ def make_figures(cfg, out, done, R):
         # Figure 5: typical image per class; Figure 7: failure cases
         _panel(out, main, [f"typical_{k}" for k in CLASSES], lambda k, c: ROW_NAME[c],
                os.path.join(rdir, "fig5_examples.png"), thr)
-        worst = ["worst_colon_aca_1", "worst_colon_aca_2", "worst_colon_aca_3", "worst_lung_aca",
-                 "worst_lung_scc", "worst_benign_fp"]
+        nw = cfg["EVAL"].get("n_fig_worst", 2)
+        worst = [f"worst_{c}_{r + 1}" for c in CANCER for r in range(nw)] + [f"worst_{c}" for c in BENIGN]
         _panel(out, main, worst,
-               lambda k, c: ROW_NAME[c] + ("\n(largest FP)" if c in BENIGN else "\n(lowest Dice)"),
+               lambda k, c: ROW_NAME[c] + ("\n(largest FP area)" if c in BENIGN else "\n(lowest Dice)"),
                os.path.join(rdir, "fig7_failure_cases.png"), thr)
 
         # per-image Dice distribution by class
@@ -124,13 +124,13 @@ def make_figures(cfg, out, done, R):
 
     # ablation bar chart (seed 0; error bars where several seeds exist)
     from .report import VARIANT_NAME
-    vs = [v for v in ["unet", "att", "full", "full_nofocal"] if v in R.get("table10", {})]
+    vs = [v for v in ["unet", "att", "full", "full_nofocal", "full_norm"] if v in R.get("table10", {})]
     if vs:
         vals = [R["seeds"][v]["cancer_dice"]["mean"] if v in R.get("seeds", {}) else R["table10"][v]["cancer"]["dice"]
                 for v in vs]
         err = [R["seeds"][v]["cancer_dice"]["sd"] if v in R.get("seeds", {}) else 0 for v in vs]
         fig, ax = plt.subplots(figsize=(7, 3.2))
-        ax.bar(range(len(vs)), vals, yerr=err, color=["#62778c", "#305a7d", "#00715f", "#62778c"][:len(vs)], capsize=4)
+        ax.bar(range(len(vs)), vals, yerr=err, color=["#62778c", "#305a7d", "#00715f", "#62778c", "#8c7a62"][:len(vs)], capsize=4)
         for i, v in enumerate(vals):
             ax.text(i, v + 0.5, f"{v:.2f}%", ha="center", fontsize=9)
         ax.set_xticks(range(len(vs)), [VARIANT_NAME[v].replace(", ", ",\n") for v in vs], fontsize=8)

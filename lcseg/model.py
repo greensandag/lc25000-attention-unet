@@ -5,18 +5,19 @@ Variants (Section III.G, Table 10)
   att           Attention U-Net without deep supervision
   full          complete model: attention gates + deep supervision
   full_nofocal  complete model trained without the focal term (same architecture as `full`)
+  full_norm     complete model trained with BCE and Dice rescaled to a total weight of 1
 """
 from .config import SIZE
 
-VARIANTS = ("unet", "att", "full", "full_nofocal")
+VARIANTS = ("unet", "att", "full", "full_nofocal", "full_norm")
 
 
 def has_attention(variant):
-    return variant in ("att", "full", "full_nofocal")
+    return variant in ("att", "full", "full_nofocal", "full_norm")
 
 
 def has_deep_supervision(variant):
-    return variant in ("full", "full_nofocal")
+    return variant in ("full", "full_nofocal", "full_norm")
 
 
 def build_model(variant, mcfg):
@@ -81,18 +82,29 @@ def inference_model(model):
 
 
 def conv_flops(model):
-    """Floating point operations (2 x multiply-accumulate) of all convolution layers per image."""
+    """Floating point operations (2 x multiply-accumulate) of the convolution and dense layers per image.
+
+    Nested models (for example a Keras application used as a backbone) are counted recursively.
+    """
     from keras import layers
     total = 0
     for l in model.layers:
+        if hasattr(l, "layers") and l.layers:          # nested model
+            total += conv_flops(l)
+            continue
+        try:
+            ish, osh = l.input.shape, l.output.shape
+        except Exception:
+            continue
         if isinstance(l, layers.Conv2DTranspose):
-            ish = l.input.shape
-            osh = l.output.shape
             kh, kw = l.kernel_size
             total += 2 * ish[1] * ish[2] * ish[3] * osh[3] * kh * kw
-        elif isinstance(l, layers.Conv2D):
-            ish = l.input.shape
-            osh = l.output.shape
+        elif isinstance(l, layers.DepthwiseConv2D):
             kh, kw = l.kernel_size
-            total += 2 * osh[1] * osh[2] * osh[3] * kh * kw * ish[3]
+            total += 2 * osh[1] * osh[2] * osh[3] * kh * kw
+        elif isinstance(l, layers.Conv2D):
+            kh, kw = l.kernel_size
+            total += 2 * osh[1] * osh[2] * osh[3] * kh * kw * ish[3] // (l.groups or 1)
+        elif isinstance(l, layers.Dense):
+            total += 2 * ish[-1] * osh[-1]
     return int(total)

@@ -83,12 +83,28 @@ DEFAULT_CFG = {
         "mixed_precision": True,   # float16 compute on GPU for speed (outputs and losses stay float32)
         "workers": 4,
     },
-    # Runs: (variant, seed). Variants: unet | att | full | full_nofocal (Section III.G, Table 10)
+    # Runs: (variant, seed). Variants (Section III.G, Table 10):
+    #   unet          standard U-Net                         Combo loss (0.3 BCE + 0.4 Dice + 0.3 focal)
+    #   att           Attention U-Net, no deep supervision   Combo loss
+    #   full          complete model                         Combo loss
+    #   full_nofocal  complete model                         0.3 BCE + 0.4 Dice (focal term removed, total weight 0.7)
+    #   full_norm     complete model                         0.43 BCE + 0.57 Dice (same ratio, rescaled to total weight 1)
     "RUNS": {
-        "full": [0, 1, 2],       # complete model, three seeds (mean +- SD across runs)
-        "unet": [0],
+        "full": [0, 1, 2],       # three documented seeds (mean +- SD across runs)
+        "unet": [0, 1, 2],       # three documented seeds
         "att": [0],
         "full_nofocal": [0],
+        "full_norm": [0],
+    },
+    # Two-stage baseline: lightweight image classifier followed by the deterministic mask generator
+    "BASELINE": {
+        "backbone": "mobilenetv3small",   # Keras application, ImageNet weights when available
+        "imagenet": True,
+        "lr": 1e-4,
+        "batch": 32,
+        "epochs": 15,
+        "patience": 3,             # early stopping on validation accuracy
+        "seed": 0,
     },
     # ------------------------------------------------------------------
     # Evaluation (Section III.H)
@@ -101,6 +117,15 @@ DEFAULT_CFG = {
         "low_dice": 0.85,        # failure cases: per-image Dice below 85%
         "n_boot": 10000,         # bootstrap resamples for paired comparisons
         "boot_seed": 0,
+        "exclude_leaked": True,  # drop test images with a verified copy in training from all metrics
+        "n_fig_worst": 2,        # failure gallery: lowest-Dice images per cancer class
+    },
+    # Timing protocol for Table 9
+    "BENCH": {
+        "gpu_warmup": 20, "gpu_reps_b1": 200,
+        "gpu_warmup_b32": 5, "gpu_reps_b32": 50,
+        "cpu_warmup": 5, "cpu_reps": 50,
+        "cpu_threads": None,     # None = all cores reported by os.cpu_count()
     },
     "WORKERS": max(1, (os.cpu_count() or 2)),
     "LIMIT_PER_CLASS": None,     # for smoke tests only

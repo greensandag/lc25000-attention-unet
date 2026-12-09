@@ -2,7 +2,9 @@
 
     python -m lcseg prepare  --lc-root /path/to/lung_colon_image_set --out outputs
     python -m lcseg group    --out outputs
+    python -m lcseg audit    --out outputs            # test-train, val-train, test-val near-duplicate audit
     python -m lcseg generator --out outputs
+    python -m lcseg baseline --out outputs            # two-stage baseline: classifier + mask generator
     python -m lcseg train    --out outputs --variant full --seed 0 [--gpu 0]
     python -m lcseg launch   --out outputs            # all pending runs, one worker per GPU
     python -m lcseg bench    --out outputs
@@ -18,7 +20,7 @@ from .config import load_cfg
 
 
 def all_runs(cfg):
-    order = ["full", "unet", "att", "full_nofocal"]
+    order = ["full", "unet", "att", "full_nofocal", "full_norm"]
     runs = []
     seeds = {v: list(cfg["RUNS"].get(v, [])) for v in order}
     # seed 0 of every configuration first, then the remaining seeds of the complete model
@@ -69,7 +71,7 @@ def launch(cfg_path, out, n_gpu=None, hours=None):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="lcseg")
-    ap.add_argument("stage", choices=["prepare", "group", "generator", "train", "worker", "launch",
+    ap.add_argument("stage", choices=["prepare", "group", "audit", "generator", "baseline", "train", "worker", "launch",
                                       "evaluate", "bench", "report"])
     ap.add_argument("--out", default="outputs")
     ap.add_argument("--config", default=None, help="JSON file overriding lcseg/config.py")
@@ -93,6 +95,12 @@ def main(argv=None):
     elif a.stage == "group":
         from .grouping import stage_group
         stage_group(cfg, a.out)
+    elif a.stage == "audit":
+        from .grouping import stage_audit
+        stage_audit(cfg, a.out)
+    elif a.stage == "baseline":
+        from .baseline import stage_baseline
+        stage_baseline(cfg, a.out)
     elif a.stage == "generator":
         from .evaluate import stage_generator
         stage_generator(cfg, a.out)
@@ -114,7 +122,7 @@ def main(argv=None):
         evaluate_run(cfg, a.out, a.variant, a.seed)
     elif a.stage == "bench":
         from .evaluate import stage_bench
-        stage_bench(cfg, a.out, variants=("full", "unet", "att"))
+        stage_bench(cfg, a.out)
     elif a.stage == "report":
         from .report import stage_report
         stage_report(cfg, a.out)
