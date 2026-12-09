@@ -41,6 +41,15 @@ def test_pooled_metrics():
     assert per_image_dice(c)[0] == pytest.approx(8 / 12)
 
 
+def test_loss_weights_of_ablation_variants():
+    from lcseg.losses import loss_weights
+    t = CFG["TRAIN"]
+    assert loss_weights(t, "full") == (0.3, 0.4, 0.3)
+    assert loss_weights(t, "full_nofocal") == (0.3, 0.4, 0.0)
+    wb, wd, wf = loss_weights(t, "full_norm")
+    assert wf == 0 and abs(wb + wd - 1) < 1e-9 and abs(wb / wd - 0.75) < 1e-9
+
+
 def test_parameter_count_of_complete_model():
     pytest.importorskip("tensorflow")
     from lcseg.model import build_model, inference_model
